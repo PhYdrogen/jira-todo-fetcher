@@ -1,10 +1,10 @@
 import base64
 import json
 import os
+import urllib.request
 import urllib.error
 import urllib.parse
-import urllib.request
-from typing import List, Optional
+from typing import Optional, List
 
 
 def load_dotenv(env_path: str = None) -> dict:
@@ -22,7 +22,7 @@ def load_dotenv(env_path: str = None) -> dict:
 
 
 class JiraTodoFetcher:
-    def __init__(self, email: str, api_token: str, base_url: str = "https://{email}.atlassian.net"):
+    def __init__(self, email: str, api_token: str, base_url: str = "https://fossecruor.atlassian.net"):
         self.email = email
         self.api_token = api_token
         self.base_url = base_url
@@ -52,12 +52,15 @@ class JiraTodoFetcher:
 
     def get_issues(self, project: str = "KAN", statuses: Optional[List[str]] = None, max_results: int = 50):
         if statuses is None:
-            statuses = ["À faire", "En cours"]
-        status_clause = " OR ".join(f'status = "{s}"' for s in statuses)
+            jql = f'project = {project}'
+        else:
+            status_clause = " OR ".join(f'status = "{s}"' for s in statuses)
+            jql = f'project = {project} AND ({status_clause})'
+
         url = f"{self.base_url}/rest/api/3/search/jql"
 
         payload = {
-            "jql": f'project = {project} AND ({status_clause})',
+            "jql": jql,
             "fields": ["summary", "description", "attachment", "status", "project"],
             "maxResults": max_results,
         }
@@ -171,10 +174,11 @@ class JiraTodoFetcher:
         status_map = {
             "EN_COURS": "En cours",
             "TERMINE": "Terminé",
+            "A_CHECK": "A CHECK",
         }
         target_status = status_map.get(to_status)
         if not target_status:
-            raise ValueError(f"Invalid status: {to_status}. Use EN_COURS or TERMINE")
+            raise ValueError(f"Invalid status: {to_status}. Use EN_COURS, TERMINE or A_CHECK")
 
         transitions = self.get_transitions(issue_key)
         transition_id = None
@@ -190,3 +194,57 @@ class JiraTodoFetcher:
         payload = {"transition": {"id": transition_id}}
         self._make_request(url, payload, "POST")
         return True
+
+    def create_issue(self, project: str, title: str, description: str = "") -> dict:
+        """Create a new Jira issue in the specified project.
+        
+        Args:
+            project: Project key (e.g., "KAN")
+            title: Issue summary/title
+            description: Issue description (optional)
+            
+        Returns:
+            Created issue data with key and url
+        """
+        url = f"{self.base_url}/rest/api/3/issue"
+        
+        # Build description in Atlassian Document Format (ADF)
+        description_content = []
+        if description:
+            # Split description by newlines and create paragraphs
+            for line in description.split("\n"):
+                if line.strip():
+                    description_content.append({
+                        "type": "paragraph",
+                        "content": [{"type": "text", "text": line}]
+                    })
+                else:
+                    # Empty line = empty paragraph for spacing
+                    description_content.append({
+                        "type": "paragraph",
+                        "content": []
+                    })
+        
+        payload = {
+            "fields": {
+                "project": {"key": project},
+                "summary": title,
+                "issuetype": {"name": "Task"},
+            }
+        }
+        
+        if description_content:
+            payload["fields"]["description"] = {
+                "type": "doc",
+                "version": 1,
+                "content": description_content
+            }
+        
+        data = self._make_request(url, payload, "POST")
+        
+        issue_key = data.get("key", "")
+        return {
+            "key": issue_key,
+            "id": data.get("id", ""),
+            "url": f"{self.base_url}/browse/{issue_key}" if issue_key else "",
+        }

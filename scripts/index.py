@@ -1,14 +1,13 @@
-import argparse
 import os
 import sys
-
+import argparse
 from jira_fetcher import JiraTodoFetcher, load_dotenv
 
 
 def main():
     env = load_dotenv()
 
-    email = env.get("JIRA_EMAIL", "")
+    email = env.get("JIRA_EMAIL", "fossecruor@gmail.com")
     api_token = env.get("JIRA_API_TOKEN", "")
 
     if not api_token:
@@ -19,14 +18,28 @@ def main():
 
     parser = argparse.ArgumentParser(description="Jira Task Fetcher")
     parser.add_argument("--update", metavar="KEY", help="Update task status by issue key")
-    parser.add_argument("--status", choices=["EN_COURS", "TERMINE"], help="New status for --update")
+    parser.add_argument("--status", choices=["EN_COURS", "TERMINE", "A_CHECK"], help="New status for --update")
     parser.add_argument("--show-all", action="store_true", help="Show tasks from all statuses")
     parser.add_argument("--download-attachments", action="store_true", help="Download attachments")
+    parser.add_argument("--create", action="store_true", help="Create a new task (requires --title)")
+    parser.add_argument("--title", metavar="TITLE", help="Title for new task (used with --create)")
+    parser.add_argument("--description", metavar="DESC", default="", help="Description for new task (used with --create)")
     parser.add_argument("index", nargs="?", type=int, help="Task index to display")
 
     args = parser.parse_args()
 
     try:
+        # Handle --create
+        if args.create:
+            if not args.title:
+                print("Error: --title required with --create")
+                sys.exit(1)
+            print(f"Creating new task: {args.title}...")
+            result = fetcher.create_issue("KAN", args.title, args.description)
+            print(f"Successfully created {result['key']}")
+            print(f"URL: {result['url']}")
+            return
+
         if args.update:
             if not args.status:
                 print("Error: --status required with --update")
@@ -36,8 +49,8 @@ def main():
             print(f"Successfully transitioned {args.update} to {args.status}")
             return
 
-        statuses = None if args.show_all else ["À faire", "En cours"]
-        status_name = "all statuses" if args.show_all else "To Do + En cours"
+        statuses = None if args.show_all else ["À faire", "En cours", "A CHECK"]
+        status_name = "all statuses" if args.show_all else "To Do + En cours + A CHECK"
 
         print(f'Fetching tasks from {status_name}...\n')
 
